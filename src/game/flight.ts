@@ -1,6 +1,7 @@
 import { Euler, MathUtils, PerspectiveCamera, Quaternion, Vector3 } from 'three';
 import { clamp, damp, lerp, smooth } from '../core/math';
 import type { Falcon } from '../gfx/falcon';
+import type { Hit } from '../world/hit';
 
 const E = new Euler(0, 0, 0, 'YXZ'), Q = new Quaternion(), V = new Vector3(), W = new Vector3();
 /** How the bird moves, how its wings follow, and how the eye follows the bird. */
@@ -23,6 +24,29 @@ export class Flight {
     this.dir(this.vel).multiplyScalar(this.speed); this.pos.addScaledVector(this.vel, dt);
     const clear = this.pos.y - ground; if (clear < 9) { const k = 1 - clamp((clear - 1.6) / 7.4); this.pitch = Math.max(this.pitch, damp(this.pitch, 0.35 * k, 9 * k, dt)); if (clear < 1.6) { this.pos.y = ground + 1.6; if (this.pitch < 0.05) { this.pitch = 0.12; if (this.speed > 30) this.bump = Math.max(this.bump, 0.6); this.speed *= 0.9; } } }
   }
+  // --- under the mountain
+  private shut = 0; private out = { yaw: 0, pitch: 0, t: 0 }; private room = 6; private a1 = new Vector3(); private a2 = new Vector3(); private a3 = new Vector3(); private a4 = new Vector3(); low = -9999; high = 9999;
+  /** Free flight among walls. The bird leans away from what it would touch, slides along what it does touch, and turns back to open air when it is shut in. */
+  roam(dt: number, x: number, y: number, beat: boolean, slow: boolean, hit: Hit) {
+    const g = this.guide; let wantY = -x * lerp(1.7, 1.25, smooth(12, 40, this.speed)), wantP = -y * 0.95; const dy = Math.atan2(Math.sin(g.yaw - this.yaw), Math.cos(g.yaw - this.yaw)); wantY = lerp(wantY, clamp(dy * 2, -1.5, 1.5), g.k); wantP = lerp(wantP, g.pitch, g.k);
+    if (this.out.t > 0) { this.out.t -= dt; const d = Math.atan2(Math.sin(this.out.yaw - this.yaw), Math.cos(this.out.yaw - this.yaw)); wantY = clamp(d * 3, -2.4, 2.4); wantP = this.out.pitch; }
+    // What lies ahead pushes the nose aside
+    const n = this.a1, q = this.a2, d = this.a3; this.dir(d); const R = 9; q.copy(this.pos).addScaledVector(d, Math.min(14, this.speed * 0.36)); const near = hit.near(q, R, n); let close = 0;
+    if (near < R && n.lengthSq() > 1e-6) { n.normalize(); close = (1 - near / R); const into = -d.dot(n); if (into > -0.2) { const r = close * (0.45 + Math.max(0, into)) * 2.6, side = n.x * Math.cos(this.yaw) - n.z * Math.sin(this.yaw), s = Math.abs(side) < 0.15 && Math.abs(n.y) < 0.5 ? (Math.sin(this.t) > 0 ? 0.4 : -0.4) : side; wantY += -s * r * 1.7; wantP += n.y * r * 0.9; } }
+    if (this.pos.y > this.high) wantP = Math.min(wantP, -0.5); if (this.pos.y < this.low + 6) wantP = Math.max(wantP, 0.25 * (1 - (this.pos.y - this.low) / 6));
+    this.yawV = damp(this.yawV, wantY, 4.6, dt); this.pitchV = damp(this.pitchV, (clamp(wantP, -1.25, 1.1) - this.pitch) * 2.8, 6, dt); this.yaw += this.yawV * dt; this.pitch = clamp(this.pitch + this.pitchV * dt, -1.3, 1.15);
+    this.tired = clamp(this.tired + (beat ? dt * 0.05 : -dt * 0.25)); const want = (slow ? 9 : 21 + (beat ? 21 * (1 - this.tired * 0.35) : 0)) * (1 - Math.sin(this.pitch) * 0.32) * (1 - 0.45 * smooth(0.35, 1, close)); this.speed = damp(this.speed, want, want > this.speed ? 1.7 : 2.4, dt); this.dir(this.vel).multiplyScalar(this.speed);
+    const was = this.a4.copy(this.pos); if (!this.free) this.pos.addScaledVector(this.vel, dt); for (let i = 0; i < 3 && !this.free; i++) { const r = hit.near(this.pos, 1.5, n); if (r >= 1.5) break; if (n.lengthSq() < 1e-9) { this.pos.copy(was); break; } this.pos.addScaledVector(n.normalize(), 1.5 - r); if (this.speed > 24 && this.vel.dot(n) < -this.speed * 0.4) this.bump = Math.max(this.bump, 0.7); }
+    if (this.pos.y < this.low) this.pos.y = this.low;
+    const went = this.pos.distanceTo(was) / Math.max(1e-4, dt); this.shut = went < this.speed * 0.45 ? this.shut + dt : Math.max(0, this.shut - dt * 2); if (this.shut > 0.45 && this.out.t <= 0) { let best = 0; for (let i = 0; i < 26; i++) { const a = i * 2.39996, p = -0.9 + (1.8 * (i + 0.5)) / 26; d.set(-Math.sin(a) * Math.cos(p), Math.sin(p), -Math.cos(a) * Math.cos(p)); let l = hit.ray(this.pos, d, 60); for (const r of [2, 4, 7, 11]) if (l > r && hit.near(q.copy(this.pos).addScaledVector(d, r), 1.8) < 1.7) { l = r * 0.8; break; } l *= 1 - Math.abs(p) * 0.35; if (l > best) { best = l; this.out.yaw = a; this.out.pitch = p; } } this.out.t = 1.3; this.shut = 0; }
+    // Wedged in for good: it is carried out into the open, through whatever holds it
+    this.jam = went < this.speed * 0.3 ? this.jam + dt : Math.max(0, this.jam - dt * 3); if (this.jam > 1.9) { this.jam = 0; this.free = this.open(this.pos); }
+    if (this.free) { d.subVectors(this.free, this.pos); const l = d.length(); this.pos.addScaledVector(d, Math.min(1, (17 * dt) / l)); this.out.yaw = Math.atan2(-d.x, -d.z); this.out.pitch = 0; this.out.t = 0.3; if (l < 1 || hit.near(this.pos, 3) >= 3) this.free = null; }
+    return went;
+  }
+  private jam = 0; private free: Vector3 | null = null; /** A place in the open near p. */ open: (p: Vector3) => Vector3 | null = () => null;
+  /** The eye behind it, never on the far side of a wall. */
+  follow(cam: PerspectiveCamera, dt: number, hit: Hit, snap = false) { this.chase(cam, dt, snap); const d = this.a1.copy(cam.position).sub(this.pos), l = d.length(); d.divideScalar(l); const free = Math.max(0.9, hit.ray(this.pos, d, l + 0.8) - 0.8); this.room = snap ? free : free < this.room ? damp(this.room, free, 22, dt) : damp(this.room, free, 2.4, dt); if (this.room < l) cam.position.copy(this.pos).addScaledVector(d, this.room); const r = hit.near(cam.position, 0.6, d); if (r < 0.6 && d.lengthSq() > 1e-9) cam.position.addScaledVector(d.normalize(), 0.6 - r); }
   /** Moved from outside: work out heading and lean from where it went. */
   carry(dt: number, to: Vector3, faceK = 8) {
     if (dt <= 0) return; V.copy(to).sub(this.pos).divideScalar(dt); this.pos.copy(to); const l = V.length(); this.vel.lerp(V, 1 - Math.exp(-faceK * dt)); this.speed = l; if (l < 0.5) { this.yawV = damp(this.yawV, 0, 3, dt); return; }

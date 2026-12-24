@@ -1,0 +1,13 @@
+// Run in the workshop page (?dev): the palace as it stands under the mountain, every window lit, without the mountain.
+// Gives { c, a }: colour (square root of light / 4) and how much is covered, as PNG data URLs. art/mirage.py packs them.
+window.palacePicture = async (W = 2816, H = 1584, eye = [-330, 275, 1010], look = [4, 38, -40], fov = 21) => {
+  const { hol, pipe, r } = G, U = { ...G.U, uSkyC: hol.rock.mat.uniforms.uSkyC }, T = await import('/node_modules/.vite/deps/three.js'); G.at([0, 60, 330], [0, 60, 0], 9); hol.rock.group.visible = false; hol.things.group.visible = false; hol.bird.root.visible = false; hol.giant.group.visible = false; hol.child.ice.group.visible = false; U.uLampC.value.setRGB(0, 0, 0);
+  const P = hol.rock.cave.pos, add = new T.Group(), inside = (i) => { const x = P[i * 3], y = P[i * 3 + 1], z = P[i * 3 + 2]; return (x / 262) ** 2 + ((z + 20) / 250) ** 2 < 1 && y < 135 && y > -90; };
+  for (const m of hol.rock.list) { const I = m.geometry.index.array, o = []; for (let k = 0; k < I.length; k += 3) if (inside(I[k]) && inside(I[k + 1]) && inside(I[k + 2])) o.push(I[k], I[k + 1], I[k + 2]); if (!o.length) continue; const g = new T.BufferGeometry(); for (const n of ['position', 'normal', 'aL']) g.setAttribute(n, m.geometry.attributes[n]); g.setIndex(new T.BufferAttribute(new Uint32Array(o), 1)); g.boundingSphere = new T.Sphere(new T.Vector3(), 9999); add.add(new T.Mesh(g, hol.rock.mat)); }
+  pipe.scene.add(add); const c = new T.PerspectiveCamera(fov, W / H, 5, 4000); c.position.fromArray(eye); c.lookAt(...look); c.updateMatrixWorld(); U.uCam.value.copy(c.position); U.uVP.value.multiplyMatrices(c.projectionMatrix, c.matrixWorldInverse); U.uRes.value.set(W, H);
+  U.uSkyC.value.multiplyScalar(2); for (const a of hol.palace.all) { a.near.visible = a.at.z < 118; a.far.visible = a.low.visible = false; }
+  const t = new T.WebGLRenderTarget(W, H, { type: T.FloatType, samples: 4 }); r.setClearColor(0, 0); r.setRenderTarget(t); r.clear(); r.render(pipe.scene, c); const B = new Float32Array(W * H * 4); await r.readRenderTargetPixelsAsync(t, 0, 0, W, H, B); r.setRenderTarget(null);
+  const k = document.createElement('canvas'); k.width = W; k.height = H; const x = k.getContext('2d'), D = x.createImageData(W, H), out = {};
+  for (const w of ['c', 'a']) { for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) { const s = ((H - 1 - j) * W + i) * 4, d = (j * W + i) * 4, a = Math.max(1e-3, B[s + 3]); for (let q = 0; q < 3; q++) D.data[d + q] = w === 'a' ? B[s + 3] * 255 : Math.sqrt(Math.min(1, B[s + q] / a / 4)) * 255; D.data[d + 3] = 255; } x.putImageData(D, 0, 0); out[w] = k.toDataURL('image/png'); }
+  pipe.scene.remove(add); U.uSkyC.value.multiplyScalar(0.5); return out;
+};

@@ -2,11 +2,13 @@
 
 # 云顶天宫
 
-一只海东青，脚上系着一盏灯，在最后一点天光里飞向雪山。浏览器里的三维游戏，没有一句文案。
+![云顶天宫](public/a/title.jpg)
 
-**[点这里直接玩](https://66651658.github.io/snow-palace/)**，不用安装，戴耳机。需要支持 WebGL2 的新版 Chrome、Edge、Firefox 或 Safari；第一次打开要下载约 20 MB。
+山腹里有一座没有人的宫殿。一只脚上系着灯的海东青醒在它的屋角上，有什么极大的东西正从头顶过去。浏览器里的三维游戏，除了标题，没有一个字。
 
-现在能玩的是开场两幕，约一分半钟：日落与雪崩、冰里的巨婴。后面的几幕会一幕一幕加上。
+**[点这里直接玩](https://66651658.github.io/snow-palace/)**，不用安装，戴耳机。需要支持 WebGL2 的新版 Chrome、Edge、Firefox 或 Safari；第一次打开要下载约 12 MB，玩的时候再在后台下载约 7 MB。
+
+散在黑暗里的光，飞近就会跟你走，回到宫殿里。找齐九盏大灯，会发生一件事。一局十几二十分钟，进度自动保存。迷路也没关系：停一会儿，会有火星替你引路。
 
 | | |
 | --- | --- |
@@ -31,18 +33,19 @@ npm run build      # 类型检查，输出到 dist/
 
 | 目录 | 内容 |
 | --- | --- |
-| `src/game` | 两幕的流程、飞行、镜头、声音 |
-| `src/gfx` | 地形、云海与雪崩、冰、海东青、蜃楼、后期 |
+| `src/game` | 地下与山外两段的流程、飞行、镜头、声音 |
+| `src/world` | 山腹里的一切：洞穴、宫殿、水、光点、寻路、碰撞、巨虫与鸟群 |
+| `src/gfx` | 雪山与云海、冰、海东青、天上的宫殿、后期 |
 | `src/audio` | 全部声音与音乐都由代码合成 |
 | `src/ui` | 标题与图标提示 |
-| `art` | 预先做好素材的工具：山（C）、海东青与宫殿（Blender 5.3）、贴图打包 |
+| `art` | 预先做好素材的工具：洞穴与雪山（C）、宫殿、巨虫、器物与海东青（Blender 5.3）、贴图打包 |
 | `public/a` | 做好的素材 |
 
 `art/` 里的工具只有在重做素材时才用得到；做完以后跑一次 `node art/sizes.mjs`。
 
 ## 素材来源
 
-- 雪、岩石、冰面的扫描材质，三块扫描岩石，天空：[Poly Haven](https://polyhaven.com) 与 [ambientCG](https://ambientcg.com)，CC0。
+- 雪、岩石、木、砖、铁、灰泥的扫描材质与天空：[Poly Haven](https://polyhaven.com) 与 [ambientCG](https://ambientcg.com)，CC0。
 - 山的底子取自梅里雪山一带的公开高程数据：[Terrain Tiles](https://registry.opendata.aws/terrain-tiles/)（Mapzen / AWS），其中的 SRTM 数据由美国地质调查局提供。在它上面又重新雕过。
 - 标题的四个字出自[马善政毛笔楷书](https://github.com/googlefonts/mashanzheng)，SIL OFL 1.1，许可证见 [`art/OFL-mashan.txt`](art/OFL-mashan.txt)。
 

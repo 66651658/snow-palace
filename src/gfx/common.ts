@@ -9,10 +9,8 @@ export const U = {
   uSun: u(new Vector3(-0.956, 0.12, -0.292).normalize()), uSunC: u(new Color()), uSunE: u(0.12), uTerm: u(-9999),
   uUp: u(new Color()), uSide: u(new Color()), uLow: u(new Color()),
   // Air: thin haze over everything, and thick weather near the ground
-  uHaze: u(new Color()), uGlow: u(new Color()), uAir: u(new Vector4(0.00004, 700, 900, 0)), uMist: u(new Color()), uThick: u(0),
-  uLamp: u(new Vector3()), uLampC: u(new Color()), uLampR: u(60), uExpo: u(1), uAva: u(new Vector4(9999, 0, 0, 0)), uLead: u(new Vector2(0, 0.6)),
-  // Ground heights near and far, for shadows on things that move
-  tNear: u<Texture | null>(null), tFar: u<Texture | null>(null),
+  uHaze: u(new Color()), uGlow: u(new Color()), uAir: u(new Vector4(0.00004, 700, 900, 0)),
+  uLamp: u(new Vector3()), uLampC: u(new Color()), uLampR: u(60), uExpo: u(1),
   // How high the mountains' shadow reaches over every place
   tShade: u<Texture | null>(null),
 };
@@ -20,7 +18,7 @@ export type Uniforms = Record<string, IUniform>;
 
 export const GLSL = /* glsl */ `
 precision highp float; precision highp int; precision highp sampler2D; precision mediump sampler3D;
-uniform float uTime, uSunE, uTerm, uThick, uLampR, uExpo; uniform vec3 uCam, uSun, uSunC, uUp, uSide, uLow, uHaze, uGlow, uMist, uLamp, uLampC; uniform vec4 uAir; uniform vec2 uRes; uniform mat4 uVP, uInvVP;
+uniform float uTime, uSunE, uTerm, uLampR, uExpo; uniform vec3 uCam, uSun, uSunC, uUp, uSide, uLow, uHaze, uGlow, uLamp, uLampC; uniform vec4 uAir; uniform vec2 uRes; uniform mat4 uVP, uInvVP;
 #define PI 3.14159265
 float sq(float x){ return x * x; }
 float lum(vec3 c){ return dot(c, vec3(.2126, .7152, .0722)); }

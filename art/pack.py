@@ -2,7 +2,7 @@
 import sys, gzip, os, numpy as np
 from PIL import Image
 sys.path.insert(0, os.path.dirname(__file__))
-W, O = sys.argv[1:3]; os.makedirs(O, exist_ok=True); what = sys.argv[3:] or ['near', 'far', 'sky']
+W, O = sys.argv[1:3]; os.makedirs(O, exist_ok=True); what = sys.argv[3:] or ['far', 'sky']
 def land(n):
     h = np.fromfile(f'{W}/land/{n}_h.f32', '<f4').reshape(2048, 2048); lo, hi = float(h.min()), float(h.max())
     q = np.round((h - lo) / (hi - lo) * 65535).astype(np.int32); d = q.copy(); d[:, 1:] -= q[:, :-1]; d[1:, 0] = q[1:, 0] - q[:-1, 0]; d[1:, 1:] = (q[1:, 1:] - q[1:, :-1]) - (q[:-1, 1:] - q[:-1, :-1])

@@ -4,6 +4,7 @@ import {
 } from 'three';
 import { GLSL, U, type Uniforms } from './common';
 import { CLOUDS } from './clouds';
+import { UU } from '../world/under';
 
 const VERT = `precision highp float; in vec3 position; out vec2 vUv; void main(){ vUv = position.xy * .5 + .5; gl_Position = vec4(position, 1.); }`;
 const tri = new BufferGeometry().setAttribute('position', new BufferAttribute(new Float32Array([-1, -1, 0, 3, -1, 0, -1, 3, 0]), 3));
@@ -21,7 +22,7 @@ const rt = (w: number, h: number, count = 1, near = false) => new WebGLRenderTar
 
 export type Tier = 0 | 1 | 2;
 /** Pixels drawn, clouds at 1/n, cloud steps, samples per pixel. */
-const TIERS = [{ px: 1.0e6, div: 4, steps: 30, msaa: 2 }, { px: 2.0e6, div: 3, steps: 40, msaa: 4 }, { px: 3.4e6, div: 3.5, steps: 48, msaa: 4 }] as const;
+const TIERS = [{ px: 1.0e6, div: 4, steps: 30, msaa: 2 }, { px: 1.75e6, div: 3, steps: 40, msaa: 4 }, { px: 3.4e6, div: 3.5, steps: 48, msaa: 4 }] as const;
 
 export class Pipeline {
   /** Solid things; then things drawn through the air, which reckon the air for themselves. */
@@ -31,9 +32,11 @@ export class Pipeline {
   tier: Tier = 1; scale = 1; clouds = true;
   /** Less than 1 where every point is costly and the picture soft (inside the ice). */
   heavy = 1;
+  /** Whether the lamp throws shadows. */
+  shadows = false;
   private main!: WebGLRenderTarget; private comp!: WebGLRenderTarget; private last!: WebGLRenderTarget; private cl: WebGLRenderTarget[] = []; private down: WebGLRenderTarget[] = []; private up: WebGLRenderTarget[] = [];
   private flip = 0; private frame = 0; private prev = new Matrix4(); w = 0; h = 0; private cw = 0; private ch = 0;
-  private pCloud: Pass; private pComp: Pass; private pDown: Pass; private pUp: Pass; private pGrade: Pass; private pOut: Pass;
+  private pCloud: Pass; private pComp: Pass; private pDown: Pass; private pUp: Pass; private pGrade: Pass; private pOut: Pass; private pLast: Pass; private seen!: WebGLRenderTarget;
   fx = { uFade: u(0), uWhite: u(0), uBlur: u(0), uShake: u(new Vector2()), uTeal: u(0), uBloom: u(0.06) };
   back = { tBack: u<any>(null), tBackD: u<any>(null) };
 
@@ -42,25 +45,24 @@ export class Pipeline {
     this.pCloud = new Pass(CLOUDS, { tHist: u(null), uPrev: u(this.prev), uFrame: u(0), uKeep: u(0), uSteps: u(40), uLowRes: u(new Vector2()) }, true);
     this.pComp = new Pass(/* glsl */ `
       out vec4 o; uniform sampler2D tMain, tDepth, tCloud, tInf; uniform vec2 uLow2; uniform float uClouds;
-      void main(){
-        float z = textureLod(tDepth, vUv, 0.).r; vec4 q = uInvVP * vec4(vec3(vUv, z) * 2. - 1., 1.); vec3 P = q.xyz / q.w, d = P - uCam; float t = length(d); d /= t; if (z >= 1.) t = 60000.;
-        vec3 c = textureLod(tMain, vUv, 0.).rgb;
-        // Haze, thick weather and the lamp's glow in it
-        float a = 1. - exp(-air(uCam, d, min(t, 60000.))); vec3 hz = hazeCol(d);
-        if (z >= 1.) a *= .0;
-        c = mix(c, hz, a);
-        // How far the weather in the gully reaches: to the powder where there is powder, never as far as the sky
-        float tw = min(t, 800.);
+      vec3 at(vec2 uv, float z){
+        vec4 q = uInvVP * vec4(vec3(uv, z) * 2. - 1., 1.); vec3 P = q.xyz / q.w, d = P - uCam; float t = length(d); d /= t; if (z >= 1.) t = 60000.;
+        vec3 c = textureLod(tMain, uv, 0.).rgb; if (z < 1.) c = mix(c, hazeCol(d), 1. - exp(-air(uCam, d, t)));
         if (uClouds > .5) {
-          vec2 g = vUv * uLow2 - .5, f = fract(g), b = (floor(g) + .5) / uLow2; vec4 s = vec4(0.); float ws = 0.;
-          for (int i = 0; i < 4; i++) { vec2 e = vec2(float(i & 1), float(i >> 1)); vec4 k = textureLod(tCloud, b + e / uLow2, 0.); float lf = textureLod(tInf, b + e / uLow2, 0.).g; float w = mix(1. - f.x, f.x, e.x) * mix(1. - f.y, f.y, e.y) / (.02 + abs(lf - t) / min(lf, t)) + 1e-5; s += k * w; ws += w; }
-          s /= ws; vec3 cc = s.rgb; c = c * s.a + cc; tw = mix(min(textureLod(tInf, vUv, 0.).r, tw), tw, s.a);
+          vec2 g = uv * uLow2 - .5, f = fract(g), b = (floor(g) + .5) / uLow2; vec4 s = vec4(0.); float ws = 0.;
+          for (int i = 0; i < 4; i++) { vec2 e = vec2(float(i & 1), float(i >> 1)); vec4 k = textureLod(tCloud, b + e / uLow2, 0.); vec2 lm = textureLod(tInf, b + e / uLow2, 0.).rg; float lf = lm.g; if (lm.r > t * 1.4 + 6.) k = vec4(0., 0., 0., 1.); /* cloud that lies behind what is here */ float w = mix(1. - f.x, f.x, e.x) * mix(1. - f.y, f.y, e.y) / (.02 + abs(lf - t) / min(lf, t)) + 1e-5; s += k * w; ws += w; }
+          s /= ws; c = c * s.a + s.rgb;
         }
-        if (uThick > 1e-5) {
-          float m = 1. - exp(-uThick * tw); vec3 mc = uMist; float gl = caught(uCam, d, min(t, uLampR), uLamp) * .5; gl = gl * gl / (gl + .5);
-          c = mix(c, mc, m) + uLampC * gl * min(uThick * 1.0, .02);
+        return max(c, 0.);
+      }
+      void main(){
+        float z = textureLod(tDepth, vUv, 0.).r; vec3 c = at(vUv, z);
+        // Clouds are laid on pixel by pixel: where the bird ends before them, the edge is smoothed by hand
+        if (uClouds > .5) {
+          const float NEAR = .995; vec2 p = 1. / uRes; float zs[8], n = step(z, NEAR); for (int i = 0; i < 8; i++) { int k = i < 4 ? i : i + 1; zs[i] = textureLod(tDepth, vUv + vec2(k % 3 - 1, k / 3 - 1) * p, 0.).r; n += step(zs[i], NEAR); }
+          if (n > .5 && n < 8.5) { float w = 4. / (1. + lum(c)); vec3 s = c * w; float ws = w; for (int i = 0; i < 8; i++) { int k = i < 4 ? i : i + 1; vec2 e = vec2(k % 3 - 1, k / 3 - 1); vec3 a = at(vUv + e * p, zs[i]); w = (e.x * e.y == 0. ? 2. : 1.) / (1. + lum(a)); s += a * w; ws += w; } c = s / ws; }
         }
-        o = vec4(max(c, 0.), 1.);
+        o = vec4(c, 1.);
       }`, { tMain: u(null), tCloud: u(null), tInf: u(null), uLow2: u(new Vector2()), uClouds: u(1) }, true);
     this.pDown = new Pass(/* glsl */ `out vec4 o; uniform sampler2D t; uniform vec2 px; uniform float first;
       vec3 g(vec2 e){ vec3 c = texture(t, vUv + px * e).rgb; if (first > .5) { c = min(c, vec3(40.)); c /= 1. + max(c.r, max(c.g, c.b)) * .12; } return c; }
@@ -79,6 +81,8 @@ export class Pipeline {
         // A stronger picture than the plain curve: deeper darks, more colour, cold shade
         float l = dot(c, vec3(.2126, .7152, .0722)); c = pow(max(c, 0.), vec3(1.22)) * vec3(1.05, 1.03, 1.03); c = mix(vec3(l), c, 1.32); c = mix(c, c * vec3(.84, 1., 1.1), (1. - smoothstep(.0, .5, l)) * (.35 + uTeal));
         c = agxEnd(c); c = max(c, 0.); c = mix(c, vec3(.93, .95, .98), uWhite); c *= 1. - uFade; o = vec4(c, l); }`, { t: u(null), bloom: u(null), uExpo: U.uExpo, uTime: U.uTime, ...this.fx });
+    // How far away everything was, kept for the next picture
+    this.pLast = new Pass(`out vec4 o; uniform sampler2D tDepth; void main(){ vec4 q = uInvVP * vec4(vec3(vUv, textureLod(tDepth, vUv, 0.).r) * 2. - 1., 1.); o = vec4((uVP * vec4(q.xyz / q.w, 1.)).w, 0., 0., 1.); }`, {}, true);
     // To the screen: enlarged with a sharp curve, edges sharpened again, a breath of grain
     this.pOut = new Pass(/* glsl */ `out vec4 o; uniform sampler2D t; uniform vec2 px; uniform float uTime, uSharp;
       vec3 cat(vec2 uv){ vec2 p = uv / px - .5, f = fract(p), i = floor(p) + .5; vec2 w0 = f * (-.5 + f * (1. - .5 * f)), w1 = 1. + f * f * (-2.5 + 1.5 * f), w2 = f * (.5 + f * (2. - 1.5 * f)), w3 = f * f * (-.5 + .5 * f), s = w1 + w2, k = w2 / s;
@@ -92,21 +96,23 @@ export class Pipeline {
   setTier(t: Tier) { this.tier = t; this.w = 0; }
   resize(cssW: number, cssH: number) {
     const T = TIERS[this.tier], dpr = Math.min(devicePixelRatio || 1, 2), full = cssW * cssH * dpr * dpr, k = Math.min(1, Math.sqrt(T.px / full)) * this.scale * this.heavy;
-    const o = Math.min(1, Math.sqrt(6.2e6 / full)), cw = Math.round(cssW * dpr * o), ch = Math.round(cssH * dpr * o), w = Math.max(320, Math.round((cssW * dpr * k) / 2) * 2), h = Math.max(200, Math.round((cssH * dpr * k) / 2) * 2);
+    const o = Math.min(1, Math.sqrt(4.2e6 / full)), cw = Math.round(cssW * dpr * o), ch = Math.round(cssH * dpr * o), w = Math.max(320, Math.round((cssW * dpr * k) / 2) * 2), h = Math.max(200, Math.round((cssH * dpr * k) / 2) * 2);
     if (w === this.w && h === this.h && cw === this.cw && ch === this.ch) return;
     this.w = w; this.h = h; this.cw = cw; this.ch = ch; this.r.setPixelRatio(1); this.r.setSize(cw, ch, false);
-    [this.main, this.comp, this.last, ...this.cl, ...this.down, ...this.up].forEach((t) => t?.dispose());
+    [this.main, this.comp, this.last, this.seen, ...this.cl, ...this.down, ...this.up].forEach((t) => t?.dispose());
     this.main = new WebGLRenderTarget(w, h, { type: HalfFloatType, format: RGBAFormat, samples: T.msaa, minFilter: LinearFilter, magFilter: LinearFilter, generateMipmaps: false }); this.main.depthTexture = new DepthTexture(w, h, FloatType);
     this.comp = rt(w, h); this.last = new WebGLRenderTarget(w, h, { minFilter: LinearFilter, magFilter: LinearFilter, depthBuffer: false });
+    this.seen = rt(w >> 1, h >> 1, 1, true); UU.tLast.value = this.seen.texture;
     const lw = Math.ceil(w / T.div), lh = Math.ceil(h / T.div); this.cl = [rt(lw, lh, 2), rt(lw, lh, 2)]; for (const c of this.cl) c.textures[1].minFilter = c.textures[1].magFilter = NearestFilter; this.down = []; this.up = [];
     let a = w, b = h; for (let i = 0; i < 7; i++) { a = Math.max(2, a >> 1); b = Math.max(2, b >> 1); this.down.push(rt(a, b)); if (i < 6) this.up.push(rt(a, b)); }
-    U.tDepth.value = this.main.depthTexture; U.uRes.value.set(w, h); this.pCloud.mat.uniforms.uSteps.value = T.steps; this.frame = 0;
+    U.tDepth.value = this.main.depthTexture; this.back.tBack.value = this.main.texture; U.uRes.value.set(w, h); this.pCloud.mat.uniforms.uSteps.value = T.steps; this.frame = 0;
   }
   cut() { this.frame = 0; }
 
   render(cam: PerspectiveCamera) {
     const r = this.r; r.info.reset(); cam.updateMatrixWorld(); U.uCam.value.setFromMatrixPosition(cam.matrixWorld); U.uVP.value.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse); U.uInvVP.value.copy(U.uVP.value).invert();
     r.setRenderTarget(this.main); r.clear(); r.render(this.scene, cam as Camera);
+    if (this.shadows) { this.pLast.draw(r, this.seen); UU.uLastVP.value.copy(U.uVP.value); }
     const m = this.pComp.mat.uniforms; m.uClouds.value = this.clouds ? 1 : 0;
     if (this.clouds) {
       const now = this.cl[this.flip], old = this.cl[1 - this.flip]; this.flip = 1 - this.flip; const c = this.pCloud.mat.uniforms;

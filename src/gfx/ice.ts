@@ -13,12 +13,12 @@ const vn = (x: number, y: number, z: number) => { const i = Math.floor(x), j = M
 export const midX = (z: number) => 7 * Math.sin(z / 21) * smooth(0, -22, z) * smooth(-138, -112, z);
 export const floorY = (z: number) => lerp(-3.4 + 1.1 * Math.sin(z / 13), -5.5, smooth(-120, -150, z));
 /** Half width and height of the cleft. */
-const wide = (z: number) => { const c = smooth(-112, -156, z); return lerp(3.9 + 1.1 * Math.sin(z / 11.3) + 1.6 * smooth(-6, 14, z), 27, c); };
+const wide = (z: number) => { const c = smooth(-112, -156, z); return lerp(6.2 + 1.1 * Math.sin(z / 11.3) + 1.6 * smooth(-6, 14, z), 27, c); };
 const high = (z: number) => lerp(15 + 4 * Math.sin(z / 17), 34, smooth(-108, -160, z));
 function cave() {
   const L = 420, A = 168, P = new Float32Array(L * A * 3), p = new Vector3(), ix: number[] = [];
   for (let j = 0; j < L; j++) {
-    const s = j / (L - 1), z = s < 0.86 ? lerp(16, WALL + 1, s / 0.86) : WALL, shrink = s < 0.86 ? 1 : 1 - ((s - 0.86) / 0.14) ** 0.8, w = wide(z), h = high(z), f = floorY(z), m = midX(z), flat = smooth(WALL + 14, WALL, z);
+    const s = j / (L - 1), z = s < 0.86 ? lerp(16, WALL + 1, s / 0.86) : WALL, shrink = s < 0.86 ? 1 : 1 - ((s - 0.86) / 0.14) ** 0.8, fl = smooth(8.5, 16, z), w = wide(z) + 10 * fl, h = high(z) + 14 * fl, f = floorY(z) - 6 * fl, m = midX(z), /* the mouth opens like a funnel and covers the edge of the rock */ flat = smooth(WALL + 14, WALL, z);
     for (let i = 0; i < A; i++) {
       const a = (i / A) * Math.PI * 2 - Math.PI / 2, c = Math.cos(a), si = Math.sin(a), hall = smooth(-112, -156, z); // from the floor round
       let x = Math.sign(c) * Math.abs(c) ** lerp(0.55, 0.8, hall) * w, y = si < 0 ? si * 1.0 : si; const top = f + h; y = y < 0 ? f + (1 + y) * h * 0.16 : f + h * 0.16 + y * h * 0.84; x *= lerp(1 - 0.62 * smooth(0.35, 1, (y - f) / h), 1 - 0.25 * smooth(0.5, 1, (y - f) / h), hall); void top;
@@ -77,10 +77,12 @@ void main(){
   o = vec4(max(c, 0.), 1.);
 }`;
 export class Ice {
-  group = new Group(); uni = { tN3: U.tN3, tChild: { value: null as Data3DTexture | null }, uAt: { value: CHILD.at }, uTall: { value: CHILD.tall }, uTurn: { value: CHILD.turn }, uHeart: { value: 0 }, uHeartC: { value: new Vector3(2.4, 0.42, 0.16) }, uCrack: { value: 0 }, uSky1: { value: 0 } };
-  constructor(child: Data3DTexture) {
-    this.uni.tChild.value = child; const mk = (clear: number, inst = false) => new RawShaderMaterial({ glslVersion: GLSL3, side: inst ? DoubleSide : BackSide, vertexShader: VERT(inst), fragmentShader: FRAG.replace('CLEAR_', clear ? '1.' : '0.'), uniforms: { ...U, ...this.uni } });
-    const g = cave(), ix = g.index!.array as Uint32Array, cut = 6 * 168 * Math.floor(420 * 0.75), g2 = g.clone(); g.setIndex(new BufferAttribute(new Uint32Array(ix.subarray(0, cut)), 1)); g2.setIndex(new BufferAttribute(new Uint32Array(ix.subarray(cut)), 1)); const a = new Mesh(g, mk(0)), b = new Mesh(g2, mk(1)); a.frustumCulled = b.frustumCulled = false; (a.material as RawShaderMaterial).side = (b.material as RawShaderMaterial).side = DoubleSide; this.group.add(a, b);
+  /** The walls: 420 rounds of 168 points. */
+  pos: Float32Array; group = new Group(); uni = { tN3: U.tN3, tChild: { value: null as Data3DTexture | null }, uAt: { value: CHILD.at }, uTall: { value: CHILD.tall }, uTurn: { value: CHILD.turn }, uHeart: { value: 0 }, uHeartC: { value: new Vector3(2.4, 0.42, 0.16) }, uCrack: { value: 0 }, uSky1: { value: 0 } };
+  /** own: replaces the common uniforms where the ice lies elsewhere than at the middle of the world; clear: those of the last, clear wall. */
+  constructor(child: Data3DTexture, own: Record<string, { value: unknown }> = {}, clear: Record<string, { value: unknown }> = {}) {
+    this.uni.tChild.value = child; const mk = (cl: number, inst = false) => new RawShaderMaterial({ glslVersion: GLSL3, side: inst ? DoubleSide : BackSide, vertexShader: VERT(inst), fragmentShader: FRAG.replace('CLEAR_', cl ? '1.' : '0.'), uniforms: { ...U, ...this.uni, ...own, ...(cl ? clear : {}) } });
+    const g = cave(); this.pos = (g.attributes.position as BufferAttribute).array as Float32Array; const ix = g.index!.array as Uint32Array, cut = 6 * 168 * Math.floor(420 * 0.75), g2 = g.clone(); g.setIndex(new BufferAttribute(new Uint32Array(ix.subarray(0, cut)), 1)); g2.setIndex(new BufferAttribute(new Uint32Array(ix.subarray(cut)), 1)); const a = new Mesh(g, mk(0)), b = new Mesh(g2, mk(1)); a.frustumCulled = b.frustumCulled = false; (a.material as RawShaderMaterial).side = (b.material as RawShaderMaterial).side = DoubleSide; this.group.add(a, b);
     // Icicles from the roof and the ledges
     const im = new InstancedMesh(spike(1), mk(0, true), 260), M = new Matrix4(), Q = new Quaternion(), S = new Vector3(), P = new Vector3(), pos = g.attributes.position as BufferAttribute, nor = g.attributes.normal as BufferAttribute; let n = 0; for (let k = 0; k < 9000 && n < 260; k++) { const i = Math.floor(hs(k, 3, 1) * cut / 6); const z = pos.getZ(i), y = pos.getY(i); if (Math.abs(nor.getY(i)) < 0.45 || y < floorY(z) + high(z) * 0.45) continue; const l = 0.5 + 3.6 * hs(k, 9, 2) ** 2.2; P.set(pos.getX(i) + hs(k, 1, 7) - 0.5, y + 0.25, z + hs(k, 2, 7) - 0.5); S.set(0.55 + l * 0.42, l, 0.55 + l * 0.42); M.compose(P, Q.setFromAxisAngle(new Vector3(0, 1, 0), k), S); im.setMatrixAt(n++, M); } im.count = n; im.frustumCulled = false; this.group.add(im); void clamp; void HALL;
   }

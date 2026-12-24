@@ -1,7 +1,7 @@
 {
   "name": "yunding",
-  "version": "0.2.0",
-  "description": "云顶天宫：一只脚上系着灯的海东青，在最后一点天光里飞向雪山。",
+  "version": "0.3.0",
+  "description": "云顶天宫：一只脚上系着灯的海东青，醒在山腹中的地下宫殿里。",
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",

@@ -7,10 +7,12 @@ const YAW = [50, -55, 86].map((d) => (d * Math.PI) / 180);
 export const LAMP = new Vector3(0, -0.15, 0.112);
 
 const VERT = /* glsl */ `${GLSL}
-in vec4 aP, aV, aN; in vec2 aU; in vec4 aB; uniform mat4 uB[9], modelMatrix; uniform vec4 uPose; uniform vec2 uFold; uniform mat4 uSh; uniform float uPass; out vec3 vP, vN; out vec2 vU; out vec4 vS; out vec2 vK;
+in vec4 aP, aV, aN; in vec2 aU; in vec4 aB; uniform mat4 uB[9], modelMatrix; uniform vec4 uPose; uniform vec2 uFold; uniform mat4 uSh; uniform float uPass, uHang; out vec3 vP, vN; out vec2 vU; out vec4 vS; out vec2 vK;
 void main(){ vec3 p = aP.xyz, v = aV.xyz, n = aN.xyz; int b = int(aB.x * 255. + .5); bool left = b > 5; float f = aP.w * 4., k = b < 3 ? 1. : left ? uFold.y : uFold.x, w = -f * (b == 2 ? 1. - uPose.x : k);
   // Each feather turns about its own root as the wing shuts; its tip gives way to the air
   if (abs(f) > 0.) { float c = cos(w), s = sin(w); vec3 q = p - v; float r = length(q.xz); p = v + vec3(c * q.x + s * q.z, q.y, -s * q.x + c * q.z); n = vec3(c * n.x + s * n.z, n.y, -s * n.x + c * n.z); if (aB.w > .9) p.y += r * r * (uPose.y * (1. + 1.6 * smoothstep(.2, .34, r)) + .10 * uPose.z * sin(uTime * 31. + v.x * 60. + r * 9.)); }
+  // The lamp hangs straight down, however the bird stands
+  float kind = (aU.x * 2. - 1.) * 16.; if (uHang != 0. && kind > 4. && kind < 7. && p.y < -.072) { float c = cos(uHang), s = sin(uHang); vec2 q = p.yz - vec2(-.070, .108); p.yz = vec2(-.070, .108) + vec2(c * q.x - s * q.y, s * q.x + c * q.y); n.yz = vec2(c * n.y - s * n.z, s * n.y + c * n.z); }
   mat4 m = uB[b] * aB.z + uB[int(aB.y * 255. + .5)] * (1. - aB.z); m = modelMatrix * m; vP = (m * vec4(p, 1.)).xyz; vN = mat3(m) * n; vU = aU * 2.; vK = vec2(max(aN.w, 0.), aB.w); vS = uSh * vec4(vP, 1.); vS.xyz = vS.xyz * .5 + .5; gl_Position = uPass > .5 ? uSh * vec4(vP, 1.) : uVP * vec4(vP, 1.); }`;
 const FRAG = /* glsl */ `${GLSL}
 in vec3 vP, vN; in vec2 vU; in vec4 vS; in vec2 vK; out vec4 o; uniform sampler2D tF, tSh; uniform float uPass, uGlowL, uTexel; uniform mat4 modelMatrix;
@@ -35,7 +37,7 @@ void main(){
 }`;
 
 export class Falcon {
-  root = new Group(); mesh: Mesh; mat: RawShaderMaterial; lamp = new Vector3(); glow = 1; scale = 1.9;
+  root = new Group(); lampC = { value: U.uLampC.value }; mesh: Mesh; mat: RawShaderMaterial; lamp = new Vector3(); glow = 1; scale = 1.9;
   /** 0 open … 1 shut, per wing; beat; how hard the air presses; tail; head */
   fold = 0; foldL = 0; foldR = 0; beat = 0; power = 0; load = 0; fan = 0.35; tailPitch = 0; tailRoll = 0; headYaw = 0; headPitch = 0; headRoll = 0; raise = 0.1; flutter = 0; lampSwing = 0;
   private B = Array.from({ length: 9 }, () => new Matrix4()); private shadow = new WebGLRenderTarget(768, 768, { minFilter: NearestFilter, magFilter: NearestFilter }); private sc = new Scene(); private cam = new OrthographicCamera(); private m2: Mesh; private uSh = { value: new Matrix4() };
@@ -43,10 +45,11 @@ export class Falcon {
     const [n, k] = new Uint32Array(buf, 0, 2), g = new BufferGeometry(); let o = 8; const at = (name: string, C: any, size: number, bytes: number) => { g.setAttribute(name, new BufferAttribute(new C(buf, o, n * size), size, true)); o += n * size * bytes; };
     at('aP', Int16Array, 4, 2); at('aV', Int16Array, 4, 2); at('aN', Int8Array, 4, 1); at('aU', Uint16Array, 2, 2); at('aB', Uint8Array, 4, 1); g.setIndex(new BufferAttribute(new Uint16Array(buf, o, k), 1));
     this.shadow.depthTexture = new DepthTexture(768, 768, FloatType); void LinearFilter; tex.anisotropy = 8;
-    const mk = (pass: number) => new RawShaderMaterial({ glslVersion: GLSL3, vertexShader: VERT, fragmentShader: FRAG, side: DoubleSide, alphaToCoverage: !pass, uniforms: { ...U, tF: { value: tex }, tSh: { value: pass ? null : this.shadow.depthTexture }, uSh: this.uSh, uB: { value: this.B }, uPose: this.uPose, uFold: this.uFold, uPass: { value: pass }, uGlowL: this.uGlowL, uTexel: { value: 1 / 768 } } });
+    const mk = (pass: number) => new RawShaderMaterial({ glslVersion: GLSL3, vertexShader: VERT, fragmentShader: FRAG, side: DoubleSide, alphaToCoverage: !pass, uniforms: { ...U, uLampC: this.lampC, tF: { value: tex }, tSh: { value: pass ? null : this.shadow.depthTexture }, uSh: this.uSh, uB: { value: this.B }, uPose: this.uPose, uFold: this.uFold, uPass: { value: pass }, uGlowL: this.uGlowL, uTexel: { value: 1 / 768 }, uHang: this.uHang } });
     this.mat = mk(0); this.mesh = new Mesh(g, this.mat); this.mesh.frustumCulled = false; this.mesh.renderOrder = -1; this.root.add(this.mesh); this.m2 = new Mesh(g, mk(1)); this.m2.frustumCulled = false; this.m2.matrixAutoUpdate = false; this.sc.add(this.m2);
   }
-  private uPose = { value: { x: 0, y: 0, z: 0, w: 0 } }; private uFold = { value: { x: 0, y: 0 } }; private uGlowL = { value: 1 };
+  /** How far the lamp swings from the bird's own down, so that it hangs straight. */
+  hang = 0; private uHang = { value: 0 }; private uPose = { value: { x: 0, y: 0, z: 0, w: 0 } }; private uFold = { value: { x: 0, y: 0 } }; private uGlowL = { value: 1 };
   private a = new Matrix4(); private b = new Matrix4();
   private about(o: Matrix4, p: Vector3, rx: number, ry: number, rz: number) { const a = this.a, b = this.b; a.makeTranslation(p.x, p.y, p.z); o.multiply(a); o.multiply(b.makeRotationZ(rz)); o.multiply(b.makeRotationX(rx)); o.multiply(b.makeRotationY(ry)); o.multiply(a.makeTranslation(-p.x, -p.y, -p.z)); return o; }
   pose() {
@@ -60,7 +63,7 @@ export class Falcon {
       if (w > 0) this.uFold.value.x = f; else this.uFold.value.y = f;
     }
     const p = this.uPose.value; p.x = this.fan; p.y = this.load * 1.1 + k * (0.75 * Math.cos(this.beat - 1.2) * -1 + 0.15); p.z = this.flutter; this.uGlowL.value = this.glow;
-    this.root.scale.setScalar(this.scale); this.root.updateMatrixWorld(true); this.lamp.copy(LAMP).applyMatrix4(this.root.matrixWorld);
+    this.root.scale.setScalar(this.scale); this.root.updateMatrixWorld(true); this.uHang.value = this.hang; const hc = Math.cos(this.hang), hs = Math.sin(this.hang), hy = LAMP.y + 0.07, hz = LAMP.z - 0.108; this.lamp.set(LAMP.x, -0.07 + hc * hy - hs * hz, 0.108 + hs * hy + hc * hz).applyMatrix4(this.root.matrixWorld);
   }
   /** The bird's shadow on itself. */
   shade(r: WebGLRenderer) {
