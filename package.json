@@ -1,13 +1,12 @@
 {
-  "name": "snow-palace",
-  "version": "0.1.0",
-  "description": "雪下天宫：一只脚上系着灯的海东青，循着一声哨音飞进雪山。",
+  "name": "yunding",
+  "version": "0.2.0",
+  "description": "云顶天宫：一只脚上系着灯的海东青，在最后一点天光里飞向雪山。",
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
-    "check": "tsc --noEmit",
-    "font": "node tools/font.mjs"
+    "check": "tsc --noEmit"
   },
   "license": "UNLICENSED",
   "dependencies": {
@@ -15,7 +14,6 @@
   },
   "devDependencies": {
     "@types/three": "^0.188.0",
-    "subset-font": "^2.10.0",
     "typescript": "^7.1.2",
     "vite": "^8.4.5"
   },
