@@ -1,4 +1,4 @@
-import { BufferAttribute, BufferGeometry, DepthTexture, DoubleSide, FloatType, GLSL3, Group, LinearFilter, Matrix4, Mesh, NearestFilter, OrthographicCamera, RawShaderMaterial, Scene, Vector3, WebGLRenderTarget, type Texture, type WebGLRenderer } from 'three';
+import { BufferAttribute, BufferGeometry, Color, DepthTexture, DoubleSide, FloatType, GLSL3, Group, LinearFilter, Matrix4, Mesh, NearestFilter, OrthographicCamera, RawShaderMaterial, Scene, Vector3, WebGLRenderTarget, type Texture, type WebGLRenderer } from 'three';
 import { clamp, lerp } from '../core/math';
 import { GLSL, U } from './common';
 
@@ -15,7 +15,7 @@ void main(){ vec3 p = aP.xyz, v = aV.xyz, n = aN.xyz; int b = int(aB.x * 255. + 
   float kind = (aU.x * 2. - 1.) * 16.; if (uHang != 0. && kind > 4. && kind < 7. && p.y < -.072) { float c = cos(uHang), s = sin(uHang); vec2 q = p.yz - vec2(-.070, .108); p.yz = vec2(-.070, .108) + vec2(c * q.x - s * q.y, s * q.x + c * q.y); n.yz = vec2(c * n.y - s * n.z, s * n.y + c * n.z); }
   mat4 m = uB[b] * aB.z + uB[int(aB.y * 255. + .5)] * (1. - aB.z); m = modelMatrix * m; vP = (m * vec4(p, 1.)).xyz; vN = mat3(m) * n; vU = aU * 2.; vK = vec2(max(aN.w, 0.), aB.w); vS = uSh * vec4(vP, 1.); vS.xyz = vS.xyz * .5 + .5; gl_Position = uPass > .5 ? uSh * vec4(vP, 1.) : uVP * vec4(vP, 1.); }`;
 const FRAG = /* glsl */ `${GLSL}
-in vec3 vP, vN; in vec2 vU; in vec4 vS; in vec2 vK; out vec4 o; uniform sampler2D tF, tSh; uniform float uPass, uGlowL, uTexel; uniform mat4 modelMatrix;
+in vec3 vP, vN; in vec2 vU; in vec4 vS; in vec2 vK; out vec4 o; uniform sampler2D tF, tSh; uniform float uPass, uGlowL, uTexel; uniform mat4 modelMatrix; uniform vec3 uRoomC, uRoomD;
 float shade(vec3 q){ if (any(lessThan(q, vec3(0.))) || any(greaterThan(q, vec3(1.)))) return 1.; float s = 0.; float a = 6.283 * fract(52.98 * fract(dot(gl_FragCoord.xy, vec2(.0671, .00584)))); for (int i = 0; i < 8; i++) { float r = sqrt((float(i) + .5) / 8.) * 2.6, t = a + float(i) * 2.4; s += step(q.z - .006, textureLod(tSh, q.xy + vec2(cos(t), sin(t)) * r * uTexel, 0.).r); } return s / 8.; }
 void main(){
   vec3 N = normalize(vN), V = normalize(uCam - vP); bool solid = vU.x > 1.; vec3 alb, em = vec3(0.); float a = 1., gloss = 24., spec = .05, metal = 0.;
@@ -33,6 +33,8 @@ void main(){
   vec3 H = normalize(uSun + V); float fr = pow(1. - max(0., dot(N, V)), 4.); c += mix(vec3(1.), alb * 3., metal) * uSunC * sh * step(0., nl) * pow(max(0., dot(N, H)), gloss) * spec; c += amb(reflect(-V, N)) * ao * (fr * .16 + metal * alb * 1.6);
   c += uSunC * sh * fr * .10 * max(0., dot(-V, uSun) * .6 + .4) * (solid ? 0. : 1.);
   float f; vec3 lp = lampAt(vP, N, .25, f); c += alb * lp * ao * (metal > .5 ? .4 : 1.); c += em;
+  { // Fires all round, and a cool gleam from above so that every feather can be told from the dark
+    vec3 k = uRoomC, cool = vec3(.014, .020, .030); float up = N.y * .5 + .5, edge = pow(1. - max(0., dot(N, V)), 3.); c += alb * ao * (k * (.30 + 1.1 * max(0., dot(N, uRoomD) + .2)) + cool * (.5 + 2.2 * up * up)) * (metal > .5 ? 1.6 : 1.) + (k * .16 + cool * .35 * up) * edge * ao * (.35 + .65 * thin); c += alb * uLampC * .0007 * ao * (1. - up); }
   o = vec4(c, a);
 }`;
 
@@ -45,11 +47,11 @@ export class Falcon {
     const [n, k] = new Uint32Array(buf, 0, 2), g = new BufferGeometry(); let o = 8; const at = (name: string, C: any, size: number, bytes: number) => { g.setAttribute(name, new BufferAttribute(new C(buf, o, n * size), size, true)); o += n * size * bytes; };
     at('aP', Int16Array, 4, 2); at('aV', Int16Array, 4, 2); at('aN', Int8Array, 4, 1); at('aU', Uint16Array, 2, 2); at('aB', Uint8Array, 4, 1); g.setIndex(new BufferAttribute(new Uint16Array(buf, o, k), 1));
     this.shadow.depthTexture = new DepthTexture(768, 768, FloatType); void LinearFilter; tex.anisotropy = 8;
-    const mk = (pass: number) => new RawShaderMaterial({ glslVersion: GLSL3, vertexShader: VERT, fragmentShader: FRAG, side: DoubleSide, alphaToCoverage: !pass, uniforms: { ...U, uLampC: this.lampC, tF: { value: tex }, tSh: { value: pass ? null : this.shadow.depthTexture }, uSh: this.uSh, uB: { value: this.B }, uPose: this.uPose, uFold: this.uFold, uPass: { value: pass }, uGlowL: this.uGlowL, uTexel: { value: 1 / 768 }, uHang: this.uHang } });
+    const mk = (pass: number) => new RawShaderMaterial({ glslVersion: GLSL3, vertexShader: VERT, fragmentShader: FRAG, side: DoubleSide, alphaToCoverage: !pass, uniforms: { ...U, uLampC: this.lampC, tF: { value: tex }, tSh: { value: pass ? null : this.shadow.depthTexture }, uSh: this.uSh, uB: { value: this.B }, uPose: this.uPose, uFold: this.uFold, uPass: { value: pass }, uGlowL: this.uGlowL, uTexel: { value: 1 / 768 }, uHang: this.uHang, uRoomC: this.roomC, uRoomD: this.roomD } });
     this.mat = mk(0); this.mesh = new Mesh(g, this.mat); this.mesh.frustumCulled = false; this.mesh.renderOrder = -1; this.root.add(this.mesh); this.m2 = new Mesh(g, mk(1)); this.m2.frustumCulled = false; this.m2.matrixAutoUpdate = false; this.sc.add(this.m2);
   }
   /** How far the lamp swings from the bird's own down, so that it hangs straight. */
-  hang = 0; private uHang = { value: 0 }; private uPose = { value: { x: 0, y: 0, z: 0, w: 0 } }; private uFold = { value: { x: 0, y: 0 } }; private uGlowL = { value: 1 };
+  hang = 0; /** The light of the room where it flies: colour, and from where. */ roomC = { value: new Color(0, 0, 0) }; roomD = { value: new Vector3(0, 1, 0) }; private uHang = { value: 0 }; private uPose = { value: { x: 0, y: 0, z: 0, w: 0 } }; private uFold = { value: { x: 0, y: 0 } }; private uGlowL = { value: 1 };
   private a = new Matrix4(); private b = new Matrix4();
   private about(o: Matrix4, p: Vector3, rx: number, ry: number, rz: number) { const a = this.a, b = this.b; a.makeTranslation(p.x, p.y, p.z); o.multiply(a); o.multiply(b.makeRotationZ(rz)); o.multiply(b.makeRotationX(rx)); o.multiply(b.makeRotationY(ry)); o.multiply(a.makeTranslation(-p.x, -p.y, -p.z)); return o; }
   pose() {

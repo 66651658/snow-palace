@@ -9,4 +9,7 @@ export class Path {
     if (s <= 0) { this.raw(0, o); this.raw(0.04, this.q); this.q.sub(o).normalize(); return o.addScaledVector(this.q, s); } if (s >= this.length) { const e = this.p.length - 1; this.raw(e, o); this.raw(e - 0.04, this.q); this.q.sub(o).negate().normalize(); return o.addScaledVector(this.q, s - this.length); }
     let a = 0, b = this.n; while (b - a > 1) { const m = (a + b) >> 1; if (this.L[m] <= s) a = m; else b = m; } return this.raw((a + (s - this.L[a]) / Math.max(1e-6, this.L[b] - this.L[a])) / this.step, o);
   }
+  /** How far along it p has come, looked for from there on. */
+  nearest(p: Vector3, from: number, reach: number) { let s = from, d = 1e18; for (let q = from; q <= Math.min(this.length, from + reach); q += 2) { const l = this.at(q, this.w).distanceToSquared(p); if (l < d) { d = l; s = q; } } return s; }
+  private w = new Vector3();
 }

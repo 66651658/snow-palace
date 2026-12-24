@@ -94,6 +94,8 @@ export class Pipeline {
   }
 
   setTier(t: Tier) { this.tier = t; this.w = 0; }
+  /** How large a picture is drawn before it is spread over the screen. */
+  get size(): [number, number] { return [this.w, this.h]; }
   resize(cssW: number, cssH: number) {
     const T = TIERS[this.tier], dpr = Math.min(devicePixelRatio || 1, 2), full = cssW * cssH * dpr * dpr, k = Math.min(1, Math.sqrt(T.px / full)) * this.scale * this.heavy;
     const o = Math.min(1, Math.sqrt(4.2e6 / full)), cw = Math.round(cssW * dpr * o), ch = Math.round(cssH * dpr * o), w = Math.max(320, Math.round((cssW * dpr * k) / 2) * 2), h = Math.max(200, Math.round((cssH * dpr * k) / 2) * 2);

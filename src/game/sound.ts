@@ -5,7 +5,7 @@ import { SOUNDS, SR } from '../audio/synth';
 interface Loop { src: AudioBufferSourceNode; g: GainNode; want: number; rate: number }
 /** beat, note, length in beats, instrument, loudness. A flute over still water. */
 const TUNE: readonly (readonly [number, number, string, number])[] = [[0, 69, 'xiao', 0.9], [1.5, 72, 'xiao', 0.8], [2, 74, 'xiao', 1], [5, 77, 'xiao', 0.9], [6.5, 74, 'xiao', 0.7], [7, 72, 'xiao', 0.9], [10, 69, 'xiao', 0.8], [11, 67, 'xiao', 0.8], [12, 62, 'xiao', 0.9], [0, 38, 'qin', 0.9], [1, 45, 'qin', 0.5], [2, 50, 'qin', 0.5], [5, 34, 'qin', 0.9], [6, 46, 'qin', 0.5], [10, 36, 'qin', 0.8], [11, 43, 'qin', 0.5], [12, 38, 'qin', 0.9], [13, 50, 'qin', 0.4]];
-const FIVE = [62, 65, 67, 69, 72, 74, 77, 79], LOOPS = ['wind', 'howlwind', 'deep', 'slide'], REST = ['flap', 'zhong', 'scuttle', 'xiao', 'qin', 'pad', 'lampon', 'boom', 'gust', 'bell', 'gong', 'drip', 'bump', 'ignite', 'heart', 'screech', 'choir', 'horn', 'door', 'crack', 'found'];
+const FIVE = [62, 65, 67, 69, 72, 74, 77, 79], LOOPS = ['wind', 'howlwind', 'deep', 'slide'], REST = ['flap', 'zhong', 'scuttle', 'xiao', 'qin', 'pad', 'lampon', 'boom', 'gust', 'bell', 'gong', 'drip', 'bump', 'ignite', 'heart', 'screech', 'choir', 'horn', 'door', 'crack', 'found', 'cry', 'coin', 'chime', 'splash', 'grind'];
 export class Sound {
   ac: AudioContext | null = null; muted = false; private raw = new Map<string, Float32Array>(); private bufs = new Map<string, AudioBuffer>(); private master!: GainNode; private dry!: GainNode; private wet!: GainNode; private low!: BiquadFilterNode; private loops = new Map<string, Loop>(); private verb!: ConvolverNode; private tuneEnd = 0; private musicG!: GainNode; private playing = false; private full = false; private legs = 0; private drop = 4; private lone = 20;
   constructor() { try { this.muted = localStorage.getItem('ytg-mute') === '1'; } catch { /* no storage */ } try { const w = new Worker(new URL('../audio/worker.ts', import.meta.url), { type: 'module' }); w.onmessage = (e) => { this.raw.set(e.data.n, e.data.d); if (this.raw.size >= LOOPS.length + REST.length) w.terminate(); }; w.onerror = () => {}; w.postMessage([...LOOPS, ...REST]); } catch { /* worked out when needed */ } }
@@ -38,16 +38,30 @@ export class Sound {
   under(speed: number, p: Vector3, ice: number) { const k = clamp((speed - 12) / 30), rift = smooth(-90, -260, p.y); this.level('wind', 0.05 + 0.11 * k + 0.05 * rift); this.level('rush', 0.01 + 0.17 * k * k, 0.3, 1.4 + k * 0.7); this.level('howl', 0.022 + 0.075 * rift, 1.2, 1 - 0.25 * rift); this.room(0.45 + 0.35 * rift + 0.2 * ice); this.drop -= 0.016; if (this.drop < 0) { this.drop = 2.5 + Math.random() * 6; this.play('drip', 0.05 + Math.random() * 0.07, { rate: 0.7 + Math.random() * 0.7, wet: 1, pan: Math.random() * 2 - 1 }); } }
   /** How near the great thing is, and on which side. */
   giant(k: number, pan: number) { this.level('slide', 0.62 * k * k, 0.5, 0.52); this.level('deep', 0.18 + 0.42 * k, 0.6); this.legs -= 0.016; if (k > 0.12 && this.legs < 0) { this.legs = 0.75 + Math.random() * 0.3; this.play('scuttle', 0.5 * k, { rate: 0.55 + Math.random() * 0.12, pan: pan * 0.7, wet: 0.7 }); } }
-  small(n: number) { const a = FIVE[(n * 3) % 8] + (n % 5 === 0 ? 12 : 0); this.play('zhong', 0.20, { rate: 2 ** ((a - 62) / 12), wet: 0.8 }); this.play('lampon', 0.10, { rate: 1.5, wet: 0.4 }); }
-  lantern() { this.play('ignite', 0.05, { rate: 1.3, wet: 1 }); }
-  great(n: number) { const r = [0, 0, 2, 3, 5, 5, 7, 7, 10][Math.min(8, n)]; [62, 69, 74, 77].forEach((m, i) => this.play('zhong', 0.30 - i * 0.03, { rate: 2 ** ((m + r - 62) / 12), at: i * 0.17, wet: 0.9 })); this.play('gust', 0.35, { rate: 1.3, at: 1.5 }); }
-  bell(n: number) { this.play('bell', 0.85, { rate: 0.62 * 2 ** ([0, 0, 2, 3, 5, 5, 7, 7, 0][Math.min(8, n - 1)] / 12), wet: 1 }); this.play('gong', 0.16 + 0.03 * n, { rate: 0.8, at: 0.03, wet: 1 }); this.play('ignite', 0.4, { rate: 0.8, at: 0.1, wet: 0.7 }); this.phrase(0.55 + 0.05 * n, n >= 5); }
+  /** From the side a thing lies on, and softer from afar. */
+  private from = { e: { x: 0, y: 0, z: 0 }, rx: 1, rz: 0 }; ear(p: Vector3, yaw: number) { const f = this.from; f.e.x = p.x; f.e.y = p.y; f.e.z = p.z; f.rx = Math.cos(yaw); f.rz = -Math.sin(yaw); }
+  at(n: string, p: { x: number; y: number; z: number }, gain: number, o: { rate?: number; wet?: number; at?: number; reach?: number } = {}) { const f = this.from, x = p.x - f.e.x, y = p.y - f.e.y, z = p.z - f.e.z, d = Math.hypot(x, y, z), g = gain / (1 + (d / (o.reach ?? 22)) ** 1.5); if (g < 0.008) return; this.play(n, g, { rate: o.rate, wet: (o.wet ?? 0.4) * (1 + d / 90), at: (o.at ?? 0) + d / 900, pan: (0.85 * (x * f.rx + z * f.rz)) / Math.max(8, d) }); }
+  private lastFire = 0; /** A bowl on the wall catches. */ catch(p: { x: number; y: number; z: number }) { const t = performance.now(); if (t - this.lastFire < 55) return; this.lastFire = t; this.at('ignite', p, 0.34, { rate: 0.75 + Math.random() * 0.5, wet: 0.5 }); }
+  lamp(p: Vector3, i: number) { const a = FIVE[(i * 2 + (i >> 3)) % 8]; this.at('zhong', p, 0.30, { rate: 2 ** ((a - 62) / 12) * (i % 16 > 11 ? 2 : 1), wet: 0.8 }); this.at('lampon', p, 0.14, { rate: 1.4 }); }
+  row() { [62, 69, 74, 81].forEach((m, i) => this.play('zhong', 0.20, { rate: 2 ** ((m - 62) / 12), at: 0.1 + i * 0.09, wet: 1 })); }
+  cry() { const r = 0.94 + Math.random() * 0.12; this.play('cry', 0.42, { rate: r, wet: 0.5 }); this.play('cry', 0.13, { rate: r, at: 0.42, wet: 1 }); this.play('cry', 0.06, { rate: r * 0.99, at: 0.95, wet: 1 }); }
+  /** A bird of light leaves a lamp. */
+  wing(p: Vector3) { const t = performance.now(); if (t - this.lastWing < 160) return; this.lastWing = t; this.at('gust', p, 0.12, { rate: 1.7 + Math.random() * 0.5, wet: 0.8, reach: 60 }); this.at('chime', p, 0.14, { rate: [1, 1.189, 1.335, 1.498, 1.782][Math.floor(Math.random() * 5)] * 0.5, wet: 1, reach: 60 }); }
+  private lastWing = 0;
+  bell(p: Vector3, k: number) { this.at('bell', p, 0.10 + 0.30 * k, { rate: 0.75 + Math.random() * 0.35, wet: 1, reach: 50 }); }
+  chime(p: Vector3, k: number) { const a = FIVE[Math.floor(k * 7.99)] + 12; this.at('chime', p, 0.22, { rate: 2 ** ((a - 74) / 12), wet: 1, reach: 40 }); }
+  coins(k: number) { this.play('coin', 0.10 + 0.16 * k, { rate: 0.8 + Math.random() * 0.5, wet: 0.35, pan: Math.random() - 0.5 }); }
+  splash(k: number) { this.play('splash', 0.06 + 0.16 * k, { rate: 0.8 + Math.random() * 0.5, wet: 0.4 }); }
+  grind(k = 1) { this.play('grind', 0.5 * k, { rate: 0.8, wet: 0.8 }); }
+  door() { this.play('door', 0.6, { rate: 1.1, wet: 0.8 }); this.play('choir', 0.14, { rate: 0.8, at: 0.6, wet: 1 }); }
+  /** A great lamp catches: the fire, the ground, the bells, and then what the place itself has to say. */
+  great(n: number) { const r = [0, 2, 3, 5, 7, 8, 10, 12][Math.min(7, n)]; this.play('ignite', 0.9, { rate: 0.55, wet: 0.7 }); this.play('boom', 0.55, { rate: 0.75, wet: 0.5 }); this.play('gust', 0.45, { rate: 1.1, at: 0.05 }); [50, 57, 62, 69, 74].forEach((m, i) => this.play('zhong', 0.30 - i * 0.03, { rate: 2 ** ((m + r - 62) / 12), at: 0.12 + i * 0.13, wet: 0.95 })); this.play('gong', 0.22, { rate: 0.8, at: 0.1, wet: 1 }); this.phrase(0.6 + 0.04 * n, n >= 5); }
   awake() { this.play('gong', 0.7, { rate: 0.6, wet: 1 }); this.play('boom', 0.6, { rate: 0.7 }); for (const n of [50, 57, 62, 66]) this.play('choir', 0.18, { rate: 2 ** ((n - 50) / 12), at: 0.8, wet: 1 }); }
   horn() { this.play('horn', 0.75, { rate: 0.8, wet: 1 }); this.play('horn', 0.45, { rate: 1.2, at: 1.4, wet: 1 }); }
   gate() { this.play('door', 0.9, { rate: 0.85, at: 0.7, wet: 0.8 }); this.play('boom', 1, { rate: 0.6, at: 0.8, wet: 0.7 }); this.play('gong', 0.6, { rate: 0.5, at: 7, wet: 1 }); }
   birds() { for (let i = 0; i < 6; i++) this.play('screech', 0.10 + Math.random() * 0.08, { rate: 0.75 + Math.random() * 0.5, at: i * 0.22 + Math.random() * 0.2, pan: Math.random() * 2 - 1, wet: 0.9 }); for (let i = 0; i < 9; i++) this.play('flap', 0.35, { rate: 0.6 + Math.random() * 0.5, at: i * 0.12, pan: Math.random() * 2 - 1 }); }
   heart(a: number) { this.play('heart', a, { wet: 0.5 }); }
-  bump() { this.play('bump', 0.5); }
+  bump(k = 1) { this.play('bump', 0.12 + 0.4 * k, { rate: 0.85 + Math.random() * 0.3 }); }
   white() { this.play('gust', 0.7, { rate: 0.8 }); for (const n of [50, 57, 62, 66]) this.play('choir', 0.20, { rate: 2 ** ((n - 50) / 12), wet: 1 }); }
   /** Out in the evening again. */
   dawn() { this.quiet(); this.room(0.25); this.tuneEnd = 0; this.music(true, true); }

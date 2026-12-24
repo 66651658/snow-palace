@@ -3,7 +3,7 @@ Vertices carry a place, a slope, a stuff number, how open they lie (ao), how muc
 import math, json, struct, gzip, numpy as np
 from mathutils import Vector
 from mathutils.bvhtree import BVHTree
-ID = dict(tile=0, ridge=1, wood=2, red=3, wall=4, paint=5, bracket=6, stone=7, bronze=8, ice=9, glow=10, wall2=11, dark=12, gold=13, jade=14, bone=15, shell=16, skin=17, cliff=7)
+ID = dict(tile=0, ridge=1, wood=2, red=3, wall=4, paint=5, bracket=6, stone=7, bronze=8, ice=9, glow=10, wall2=11, dark=12, gold=13, jade=14, bone=15, shell=16, skin=17, coral=18, petal=19, cliff=7)
 def explode(P, F, uv, soft, big=3.6):
     """Cut faces get corners of their own; large ones are laid out in smaller squares so that light can change across them."""
     oP, oU, oN, oF = [], [], [], []; n = 0

@@ -1,14 +1,23 @@
 import { BufferAttribute, BufferGeometry, GLSL3, Group, Mesh, RawShaderMaterial, Sphere, Vector3, type Texture } from 'three';
 import { GLSL } from '../gfx/common';
-import { ALL, DARK } from './under';
+import { Sight } from './sight';
+import { AIRLIGHT, ALL, DARK, WAVE } from './under';
 
-export interface Cave { pos: Float32Array; nor: Int8Array; light: Uint8Array; quads: Uint32Array; n: number }
+/** A place that burns: kind 0 on a wall, 1 on the ground, 2 light without a flame, 3 a cluster of crystal, 4 a flame in a trough. arr: how far from the heart of its zone. */
+export interface Ember { x: number; y: number; z: number; zone: number; arr: number; s: number; kind: number; turn: number; b: number }
+export interface Cave { pos: Float32Array; nor: Int8Array; light: Uint8Array; when: Uint8Array; quads: Uint32Array; n: number; embers: Ember[]; wet: Int16Array; lo: number[]; cell: number; sight: Sight; air: Air3 }
+/** The light of the fires in the air, in cells of 16 m: from where and how much; whose it is, and how far from its heart. */
+export interface Air3 { n: number[]; v: Uint8Array; zone: Uint8Array; arr: Uint8Array }
 /** Undoes what art/cave.c packed: cells in order, a byte that tells which edges are cut, places within the cell, light. */
 export function unpack(buf: ArrayBuffer): Cave {
   const [C, x0, y0, z0] = new Float32Array(buf, 0, 4), [n, sy, ny, nz] = new Int32Array(buf, 16, 4); let o = 32; const take = (k: number) => { const a = new Uint8Array(buf, o, k); o += k; return a; };
-  const step = take(n), fl = take(n), X = take(n), Y = take(n), Z = take(n), L = [take(n), take(n), take(n)]; o = (o + 3) & ~3; const nf = new Int32Array(buf, o, 1)[0], far = new Int32Array(buf, o + 4, nf), sz = sy * ny; void nz;
-  const cell = new Int32Array(n), pos = new Float32Array(n * 3), light = new Uint8Array(n * 4); for (let i = 0, c = 0, f = 0; i < n; i++) { c += step[i] === 255 ? far[f++] : step[i]; cell[i] = c; const a = c % sy, b = ((c / sy) | 0) % ny, d = (c / sz) | 0; pos[i * 3] = x0 + (a + X[i] / 63) * C; pos[i * 3 + 1] = y0 + (b + Y[i] / 63) * C; pos[i * 3 + 2] = z0 + (d + Z[i] / 63) * C; }
-  for (let k = 0; k < 3; k++) for (let i = 0, w = 0; i < n; i++) { w = (w + L[k][i]) & 255; light[i * 4 + k] = w; }
+  const step = take(n), fl = take(n), X = take(n), Y = take(n), Z = take(n), L = [take(n), take(n), take(n), take(n)], ZN = take(n), AR = take(n); o = (o + 3) & ~3; const nf = new Int32Array(buf, o, 1)[0], far = new Int32Array(buf, o + 4, nf), sz = sy * ny; o += 4 + 4 * nf; void nz;
+  const ne = new Int32Array(buf, o, 1)[0], E = new Float32Array(buf, o + 4, ne * 8), embers: Ember[] = []; o += 4 + 32 * ne; const nw = new Int32Array(buf, o, 1)[0], wet = new Int16Array(buf, o + 4, nw * 2); o += 4 + 4 * nw;
+  const e = new Int32Array(buf, o, 9); o += 36; const nb = e[4] * e[5] * e[6], bi = new Int32Array(buf, o, nb); o += 4 * nb; const keys = new Int32Array(buf, o, e[7]); o += 4 * e[7]; const bits = new Uint32Array(e[7] * ((e[8] + 31) >> 5)), rows = new Uint32Array(buf, o, bits.length); for (let w = 0, i = 0; i < bits.length; i++) { if (i % e[7] === 0) w = 0; bits[i] = w ^= rows[i]; } o += 4 * bits.length; const sight = new Sight(e, bi, keys, bits, [x0, y0, z0], C);
+  const an = [...new Int32Array(buf, o, 3)]; o += 12; const na = an[0] * an[1] * an[2], plane = () => { const a = new Uint8Array(buf, o, na); o += na; return a; }, used = plane(), v = new Uint8Array(na * 4), az = new Uint8Array(na).fill(255), aa = new Uint8Array(na); for (let k = 0; k < 6; k++) { let w = 0; const a = plane(); for (let i = 0; i < na; i++) { if (!used[i]) continue; w = (w + a[i]) & 255; if (k < 4) v[i * 4 + k] = w; else if (k === 4) az[i] = w; else aa[i] = w; } } const air: Air3 = { n: an, v, zone: az, arr: aa };
+  for (let i = 0; i < ne; i++) { const q = i * 8; embers.push({ x: E[q], y: E[q + 1], z: E[q + 2], zone: E[q + 3], arr: E[q + 4], s: E[q + 5], kind: E[q + 6], turn: E[q + 7], b: sight.brick(E[q], E[q + 1], E[q + 2]) }); }
+  const cell = new Int32Array(n), pos = new Float32Array(n * 3), light = new Uint8Array(n * 4), when = new Uint8Array(n * 4); for (let i = 0, w = 0; i < n; i++) { w = (w + AR[i]) & 255; when[i * 4] = w; when[i * 4 + 1] = ZN[i]; } for (let i = 0, c = 0, f = 0; i < n; i++) { c += step[i] === 255 ? far[f++] : step[i]; cell[i] = c; const a = c % sy, b = ((c / sy) | 0) % ny, d = (c / sz) | 0; pos[i * 3] = x0 + (a + X[i] / 63) * C; pos[i * 3 + 1] = y0 + (b + Y[i] / 63) * C; pos[i * 3 + 2] = z0 + (d + Z[i] / 63) * C; }
+  for (let k = 0; k < 4; k++) for (let i = 0, w = 0; i < n; i++) { w = (w + L[k][i]) & 255; light[i * 4 + k] = w; }
   // Neighbours lie before a cell in the order: walk three fingers along instead of keeping a table of the whole grid
   let nq = 0; for (let i = 0; i < n; i++) nq += (fl[i] & 1) + ((fl[i] >> 1) & 1) + ((fl[i] >> 2) & 1); const quads = new Uint32Array(nq * 4); let q = 0;
   const finger = (d: number) => { let p = 0; return (c: number) => { const w = c - d; while (cell[p] < w) p++; return cell[p] === w ? p : -1; }; };
@@ -18,11 +27,13 @@ export function unpack(buf: ArrayBuffer): Cave {
     if (f & 1) put(y, z, fyz(c), !!(f & 8)); if (f & 2) put(z, x, fxz(c), !!(f & 16)); if (f & 4) put(x, y, fxy(c), !!(f & 32)); }
   const N = new Float32Array(n * 3); for (let k = 0; k < q; k += 4) { const a = quads[k] * 3, b = quads[k + 1] * 3, c = quads[k + 2] * 3, d = quads[k + 3] * 3, ux = pos[c] - pos[a], uy = pos[c + 1] - pos[a + 1], uz = pos[c + 2] - pos[a + 2], vx = pos[d] - pos[b], vy = pos[d + 1] - pos[b + 1], vz = pos[d + 2] - pos[b + 2], nx = uy * vz - uz * vy, ny2 = uz * vx - ux * vz, nz2 = ux * vy - uy * vx; for (const e of [a, b, c, d]) { N[e] += nx; N[e + 1] += ny2; N[e + 2] += nz2; } }
   const nor = new Int8Array(n * 4); for (let i = 0; i < n; i++) { const a = N[i * 3], b = N[i * 3 + 1], c = N[i * 3 + 2], l = 127 / (Math.hypot(a, b, c) || 1); nor[i * 4] = a * l; nor[i * 4 + 1] = b * l; nor[i * 4 + 2] = c * l; }
-  return { pos, nor, light, quads: quads.subarray(0, q), n };
+  return { pos, nor, light, when, quads: quads.subarray(0, q), n, embers, wet, lo: [x0, y0, z0], cell: C, sight, air };
 }
 
-const FRAG = /* glsl */ `${GLSL}${DARK}
-in vec3 vP, vN; in vec3 vL; out vec4 o; uniform sampler2D tRock, tRock2, tSnow;
+const FRAG = /* glsl */ `${GLSL}
+#define BAKED
+${DARK}${AIRLIGHT}
+in vec3 vP, vN; in vec3 vL, vF; in vec4 vS; out vec4 o; uniform sampler2D tRock, tRock2, tSnow; uniform sampler3D tN3;
 vec3 det(sampler2D t, vec2 uv){ vec3 c = texture(t, uv).rgb; return vec3(c.r, c.gb * 2. - 1.); }
 vec3 three(sampler2D t, vec3 p, vec3 w, out vec3 b){ vec3 q, s = vec3(0.); b = vec3(0.); if (w.x > 0.) { q = det(t, p.zy) * w.x; s += q.x; b += vec3(0., q.z, q.y); } if (w.y > 0.) { q = det(t, p.xz) * w.y; s += q.x; b += vec3(q.y, 0., q.z); } if (w.z > 0.) { q = det(t, p.xy) * w.z; s += q.x; b += vec3(q.y, q.z, 0.); } return s; }
 void main(){ vec3 G = normalize(vN), V = uCam - vP; float D = length(V); V /= D; vec3 w = pow(abs(G), vec3(4.)); w = max(w / (w.x + w.y + w.z) - .03, 0.); w /= w.x + w.y + w.z; vec3 L = vL * vL;
@@ -32,8 +43,17 @@ void main(){ vec3 G = normalize(vN), V = uCam - vP; float D = length(V); V /= D;
   vec3 alb = mix(vec3(.030, .032, .036), vec3(.165, .158, .150), smoothstep(.22, .84, r)); float stain = smoothstep(.52, .72, r0 * .6 + r1 * .4 + .10 * sin(vP.y * .19 + r1 * 5.)); alb = mix(alb, alb * vec3(1.22, .98, .74), stain * .7);
   // Snow has come in through the crater for a thousand years: deep under it, a dusting further out
   float lie = smoothstep(.40, .82, G.y * .80 + N.y * .20 + (r0 - .5) * .30), deep = smoothstep(.015, .30, L.y) * step(-120., vP.y), sn = lie * smoothstep(.0, .55, deep * 1.25 - .28 * r - .16 * r2 * close - .10 * (1. - deep)); sn = clamp(sn, 0., .96); alb = mix(alb, vec3(.60, .66, .74), sn * mix(.45, 1., deep)); N = normalize(mix(N, G, sn * .65));
-  float ao = L.x * mix(.45 + .9 * r, 1., sn * .7), wet = (1. - sn) * smoothstep(.35, .75, 1. - r + .2 * stain);
-  vec3 c = alb * (uSkyC * (L.y * 3.2 * (.4 + .6 * clamp(N.y * .8 + .4, 0., 1.)) + .19 * ao * (1.15 + .85 * N.y)) + uWarmC * L.z * 1.5);
+  // Hewn by hand: courses of blocks; ice: blue and clear; basalt: black, with fire in the cracks low down; wet: dark and shining
+  if (vS.x > .01) { vec3 bb; float q = tri(G.y > .7 ? 5 : 2, vP / (G.y > .7 ? 9.5 : 11.), G, bb).x; vec3 a2 = mix(vec3(.040, .036, .032), vec3(.205, .182, .155), smoothstep(.12, .85, q * .75 + r1 * .25)); float k = vS.x * (1. - sn); alb = mix(alb, a2, k); N = normalize(mix(N, normalize(G + bb * 1.1 * (.35 + .65 * mid) + b1 * .25 + b2 * .25 * close), k)); }
+  float ice = vS.y * smoothstep(.25, .6, vS.y + .5 * (r1 - .5)); if (ice > .01) { alb = mix(alb, mix(vec3(.030, .085, .13), vec3(.50, .66, .78), smoothstep(.40, .85, r1 * .5 + r2 * .5 + .25 * N.y)), ice * .9); N = normalize(mix(N, G, ice * .45)); }
+  if (vS.z > .01) alb = mix(alb, vec3(.018, .017, .018) + .05 * r, vS.z * .85);
+  float ao = L.x * mix(.45 + .9 * r, 1., sn * .7), wet = (1. - sn) * smoothstep(.35, .75, 1. - r + .2 * stain) * (1. + 1.6 * vS.w) + 2.2 * ice;
+  // The slope of the stone against the fires it looks at
+  vec3 fd = airlight(vP + G * 9.).xyz; float rel = 1.; { float k = clamp(1. - D / 420., .25, 1.); rel = clamp((dot(N, fd) + .20) / (max(dot(G, fd), 0.) + .20), .12, 2.6); rel = mix(1., rel, k); }
+  vec3 c = alb * (uSkyC * (L.y * 3.2 * (.4 + .6 * clamp(N.y * .8 + .4, 0., 1.)) + .19 * ao * (1.15 + .85 * N.y)) + uWarmC * L.z * 1.5 + vF * rel);
+  c += cry(vP, N) * (.35 + 2. * alb);
+  if (vS.z > .01) { vec3 q = vP + (texture(tN3, vP * .021).rgb - .5) * 9.; float n1 = texture(tN3, q * .0093).a, n2 = texture(tN3, q * .031).a, low = smoothstep(-575., -655., vP.y), cr = smoothstep(.035, .004, abs(n1 - .5)) * smoothstep(.40, .55, n2) + .7 * smoothstep(.030, .004, abs(n2 - .47)) * smoothstep(.50, .62, n1) * low; cr *= .35 + .9 * low; c += vec3(3.2, .55, .06) * vS.z * cr * vF.r * .8 * smoothstep(-560., -640., vP.y); }
+  c += vF * wet * pow(1. - max(0., dot(N, V)), 4.) * .35;
   float f; vec3 lit = lampOn(vP, N, V, .06, 40., .2, f); c += alb * lit + lampGlint(vP, N, V, 46., f) * wet * .055; c += alb * near8(vP, N, V, .1, 40., wet * .4);
   c += uSkyC * L.y * wet * pow(max(0., dot(reflect(-V, N), normalize(vec3(-56., 420., -70.) - vP))), 14.) * .5;
   o = vec4(c, 1.); }`;
@@ -42,17 +62,18 @@ void main(){ vec3 G = normalize(vN), V = uCam - vP; float D = length(V); V /= D;
 export function keep(quads: Uint32Array, pos: Float32Array, gone: (x: number, y: number, z: number) => boolean) { const o = new Uint32Array(quads.length); let n = 0; for (let q = 0; q < quads.length; q += 4) { let x = 0, y = 0, z = 0; for (let i = 0; i < 4; i++) { const k = quads[q + i] * 3; x += pos[k]; y += pos[k + 1]; z += pos[k + 2]; } if (gone(x / 4, y / 4, z / 4)) continue; for (let i = 0; i < 4; i++) o[n++] = quads[q + i]; } return o.slice(0, n); }
 /** The rock itself, cut into cubes so that only what is in view is drawn. */
 export class Rock {
-  group = new Group(); mat: RawShaderMaterial; list: Mesh[] = [];
+  group = new Group(); mat: RawShaderMaterial; list: Mesh[] = []; brick: number[] = [];
   /** gone: pieces that are not to be drawn (what lies under the water). */
   constructor(public cave: Cave, t: Record<'tRock' | 'tRock2' | 'tSnow', Texture>, gone: (x: number, y: number, z: number) => boolean = () => false) {
-    const { pos, nor, light, n } = cave, quads = keep(cave.quads, pos, gone); this.mat = new RawShaderMaterial({ glslVersion: GLSL3, uniforms: { ...ALL, tRock: { value: t.tRock }, tRock2: { value: t.tRock2 }, tSnow: { value: t.tSnow } }, vertexShader: `${GLSL}\nin vec3 position; in vec4 normal, aL; out vec3 vP, vN, vL; void main(){ vP = position; vN = normal.xyz; vL = aL.xyz; gl_Position = uVP * vec4(position, 1.); }`, fragmentShader: FRAG });
-    const P = new BufferAttribute(pos, 3), N = new BufferAttribute(nor, 4, true), L = new BufferAttribute(light, 4, true), S = 150, key = (i: number) => (((pos[i * 3] + 1200) / S) | 0) + (((pos[i * 3 + 1] + 900) / S) | 0) * 32 + (((pos[i * 3 + 2] + 1200) / S) | 0) * 1024, count = new Map<number, number>(); void n;
+    const { pos, nor, light, n } = cave, quads = keep(cave.quads, pos, gone); this.mat = new RawShaderMaterial({ glslVersion: GLSL3, uniforms: { ...ALL, tRock: { value: t.tRock }, tRock2: { value: t.tRock2 }, tSnow: { value: t.tSnow } }, vertexShader: `${GLSL}\n${WAVE}in vec3 position; in vec4 normal, aL, aW; out vec3 vP, vN, vL, vF; out vec4 vS; void main(){ vP = position; vN = normal.xyz; vL = aL.xyz; int z = int(aW.y + .5); float a = aW.x * 3.; vS = uStyle[z]; vF = uFireC[z].rgb * (pow(aL.w, 2.7) * 2.9 * burns(z, a)) * (.93 + .07 * sin(uTime * 7. + a * .31 + position.x * .05) * sin(uTime * 4.3 + position.z * .07)); gl_Position = uVP * vec4(position, 1.); }`, fragmentShader: FRAG });
+    const P = new BufferAttribute(pos, 3), N = new BufferAttribute(nor, 4, true), L = new BufferAttribute(light, 4, true), A = new BufferAttribute(cave.when, 4, false), key = (i: number) => cave.sight.brick(pos[i * 3], pos[i * 3 + 1], pos[i * 3 + 2]), count = new Map<number, number>(); void n;
     for (let q = 0; q < quads.length; q += 4) { const k = key(quads[q]); count.set(k, (count.get(k) ?? 0) + 1); }
     const at = new Map<number, { ix: Uint32Array; o: number; lo: Vector3; hi: Vector3 }>(); for (const [k, m] of count) at.set(k, { ix: new Uint32Array(m * 6), o: 0, lo: new Vector3(1e9, 1e9, 1e9), hi: new Vector3(-1e9, -1e9, -1e9) }); const v = new Vector3();
     for (let q = 0; q < quads.length; q += 4) { const a = quads[q], b = quads[q + 1], c = quads[q + 2], d = quads[q + 3], e = at.get(key(a))!, x = e.ix; let o = e.o;
       // Cut along the shorter way across
       const l1 = (pos[a * 3] - pos[c * 3]) ** 2 + (pos[a * 3 + 1] - pos[c * 3 + 1]) ** 2 + (pos[a * 3 + 2] - pos[c * 3 + 2]) ** 2, l2 = (pos[b * 3] - pos[d * 3]) ** 2 + (pos[b * 3 + 1] - pos[d * 3 + 1]) ** 2 + (pos[b * 3 + 2] - pos[d * 3 + 2]) ** 2;
       if (l1 < l2) { x[o++] = a; x[o++] = b; x[o++] = c; x[o++] = a; x[o++] = c; x[o++] = d; } else { x[o++] = b; x[o++] = c; x[o++] = d; x[o++] = b; x[o++] = d; x[o++] = a; } e.o = o; for (const i of [a, b, c, d]) { v.fromArray(pos, i * 3); e.lo.min(v); e.hi.max(v); } }
-    for (const e of at.values()) { const g = new BufferGeometry(); g.setAttribute('position', P); g.setAttribute('normal', N); g.setAttribute('aL', L); g.setIndex(new BufferAttribute(e.ix, 1)); g.boundingSphere = new Sphere(e.lo.clone().add(e.hi).multiplyScalar(0.5), e.lo.distanceTo(e.hi) / 2); const m = new Mesh(g, this.mat); m.matrixAutoUpdate = false; m.renderOrder = 2; this.list.push(m); this.group.add(m); }
+    for (const [k, e] of at) { const g = new BufferGeometry(); g.setAttribute('position', P); g.setAttribute('normal', N); g.setAttribute('aL', L); g.setAttribute('aW', A); g.setIndex(new BufferAttribute(e.ix, 1)); g.boundingSphere = new Sphere(e.lo.clone().add(e.hi).multiplyScalar(0.5), e.lo.distanceTo(e.hi) / 2); const m = new Mesh(g, this.mat); m.matrixAutoUpdate = false; m.renderOrder = 2; this.list.push(m); this.brick.push(k); this.group.add(m); }
   }
+  see(s: Sight) { this.list.forEach((m, i) => (m.visible = this.brick[i] < 0 || s.on[this.brick[i]] > 0)); }
 }

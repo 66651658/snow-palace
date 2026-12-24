@@ -81,6 +81,10 @@ export const SOUNDS: Record<string, () => Buf> = {
   whistle: () => blow(new Buf(4.4), 0.05, [[81, 0.62], [84, 0.62], [86, 2.7]]).done(0.6),
   answer: () => blow(new Buf(5.2), 0.05, [[88, 0.5], [86, 0.55], [84, 0.5], [81, 3.2]]).done(0.6),
   // --- finding things
+  coin: () => { const b = new Buf(1.0); for (let i = 0; i < 16; i++) { const t = 0.55 * Math.random() ** 1.6, f = 3400 + 4600 * Math.random(); b.hit(t, f, [[1, 0.5, 0.05], [1.48, 0.35, 0.035], [2.1, 0.2, 0.02]], 0.35 + 0.5 * Math.random()); } return b.done(0.5); },
+  chime: () => new Buf(2.6).hit(0, midi(74), [[1, 0.7, 0.7], [2.76, 0.30, 0.35], [5.4, 0.16, 0.16], [8.93, 0.08, 0.08], [2.02, 0.12, 0.5]], 0.7).done(0.5),
+  splash: () => { const b = new Buf(0.9); b.hiss(0, 0.8, (t, k) => 2600 - 1700 * k, 1.1, (t, k) => 0.9 * Math.min(1, t * 60) * (1 - k) ** 2.4); b.hiss(0.05, 0.7, (t, k) => 900 - 500 * k, 1.6, (t, k) => 0.5 * (1 - k) ** 2); return b.done(0.5); },
+  grind: () => { const b = new Buf(3.4); b.hiss(0, 3.4, (t) => 220 + 80 * Math.sin(t * 9) + 60 * Math.sin(t * 23), 2.2, (t, k) => (0.5 + 0.5 * Math.abs(Math.sin(t * 13))) * Math.min(1, t * 3) * (1 - k) ** 0.8); b.hiss(0, 3.4, 90, 1.5, (t, k) => 0.9 * Math.min(1, t * 2) * (1 - k)); return b.done(0.7); },
   found: () => new Buf(4.2).hit(0, midi(74), BRONZE, 0.7).hit(0.16, midi(81), BRONZE, 0.55).hit(0.36, midi(86), BRONZE, 0.42).done(0.55),
   relic: () => { const b = new Buf(5).pluck(0, midi(50), 0.9, 0.9985, 0.35).pluck(0.34, midi(57), 0.7, 0.998, 0.4).pluck(0.68, midi(62), 0.7, 0.9975, 0.4).pluck(1.2, midi(60), 0.6, 0.997, 0.4); return b.done(0.6); },
   ignite: () => new Buf(1.6).hiss(0, 1.5, (_, k) => 380 + 700 * k ** 0.5, 0.7, (_, k) => k < 0.08 ? k / 0.08 : (1 - k) ** 1.6).hit(0.03, midi(69), BRONZE, 0.16).done(0.45),
