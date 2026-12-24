@@ -48,7 +48,7 @@ npm run build      # 类型检查，输出到 dist/
 | `art` | 预先做好素材的工具：山腹的平面图（`plan.mjs`）、洞穴与雪山（C）、宫殿、巨虫、器物与海东青（Blender 5.3）、贴图打包 |
 | `public/a` | 做好的素材 |
 
-`art/` 里的工具只有在重做素材时才用得到；做完以后跑一次 `node art/sizes.mjs`。
+`art/` 里的工具只有在重做素材时才用得到；做完以后跑一次 `node art/sizes.mjs`。巨虫爬行的路线（`track.bin`）是在 `?dev` 里用 `G.tracks()` 算好存下来的，洞穴或宫殿改了形状就要重算。
 
 ## 素材来源
 
