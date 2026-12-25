@@ -1,6 +1,6 @@
 {
   "name": "yunding",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "云顶天宫：一只脚上系着灯的海东青，醒在山腹中的地下宫殿里。",
   "scripts": {
     "dev": "vite",

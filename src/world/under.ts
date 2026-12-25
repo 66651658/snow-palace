@@ -9,7 +9,7 @@ export const UU = {
   uSkyC: { value: new Color(0.30, 0.46, 0.72) }, uWarmC: { value: new Color(0, 0, 0) },
   uPt: { value: Array.from({ length: PTS }, () => new Vector4(0, -9999, 0, 1)) }, uPtC: { value: Array.from({ length: PTS }, () => new Vector3()) },
   // Every zone: how far its fire has come from the heart (x) and, in a way, from the far end (y), how much burns without anyone (z), how brightly (w)
-  uZone: { value: LOOK.map((l) => new Vector4(-99, 9999, l.base ?? 0, 1)) }, uFireC: { value: LOOK.map((l) => new Vector4(...l.c, 0)) }, uStyle: { value: LOOK.map((l) => new Vector4(...l.s)) },
+  uZone: { value: LOOK.map((l) => new Vector4(-99, 9999, l.base, 1)) }, uFireC: { value: LOOK.map((l) => new Vector4(...l.c, 0)) }, uStyle: { value: LOOK.map((l) => new Vector4(...l.s)) },
   // A cry goes out as a ring: from where, how far, how strong
   uCry: { value: new Vector4(0, 0, 0, 0) }, uCryC: { value: new Color(0, 0, 0) },
   // Those who watch: from how near they turn their heads, how their eyes burn, and from how near one sees it
